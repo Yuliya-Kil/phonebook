@@ -14,29 +14,20 @@ def split_full_name(full_name):
 
 def normalize_phone(phone):
     """
-    Приводит телефон к виду:
-      +7(999)999-99-99
-      или +7(999)999-99-99 доб.1234
-
-    Логика:
-      1. Вытаскиваем добавочный номер (доб, ext, x, # и т.п.) и сохраняем цифры.
-      2. Из оставшейся строки оставляем только цифры и плюс.
-      3. Нормализуем к +7 и ровно 10 цифр.
-      4. Форматируем как +7(XXX)XXX-XX-XX.
+    Приводит телефон к виду: +7(XXX)XXX-XX-XX
+    Добавочные номера (доб, ext и т.д.) удаляются, чтобы не ломать формат.
+    Гарантируется, что используются все 10 цифр номера.
     """
     phone = phone.strip()
 
-    # 1. Ищем добавочный номер
-    ext_match = re.search(r'(?:доб|ext|x|#)\s*?(\d+)', phone, flags=re.IGNORECASE)
-    extension = ""
-    if ext_match:
-        ext_digits = ext_match.group(1)
-        extension = f" доб.{ext_digits}"
-        # Удаляем часть с добавочным
-        phone = re.sub(r'(?:доб|ext|x|#)\s*?\d+', '', phone, flags=re.IGNORECASE).strip()
+    # 1. Удаляем всё, что похоже на добавочный номер: доб, ext, x, # и цифры после них
+    # Это убирает и "(доб. 2110)", и "доб 2110", и "x123" и т.п.
+    phone_clean = re.sub(r'(?:доб|ext|x|#)\s*?\d+', '', phone, flags=re.IGNORECASE)
+    # Также убираем любые скобки вокруг добавочного, если они остались
+    phone_clean = re.sub(r'\s*\([^)]*\)', '', phone_clean)
 
     # 2. Оставляем только цифры и плюс
-    digits = re.sub(r'[^\d+]', '', phone)
+    digits = re.sub(r'[^\d+]', '', phone_clean)
 
     # 3. Нормализуем к +7xxxxxxxxxx
     if digits.startswith('8'):
@@ -46,20 +37,20 @@ def normalize_phone(phone):
     elif not digits.startswith('+7') and digits.startswith('7') and len(digits) >= 10:
         digits = '+' + digits
 
-    # Проверка: должно быть ровно +7 и 10 цифр
+    # 4. Проверяем, что получилось ровно +7 и 10 цифр
     if not re.fullmatch(r'\+7\d{10}', digits):
         # Если не получилось собрать корректный номер — возвращаем как есть,
-        # чтобы не портить данные, но это будет видно при проверке
+        # чтобы не портить данные
         return phone
 
-    # 4. Форматируем: +7(XXX)XXX-XX-XX
-    code = digits[2:5]          # 999
-    part1 = digits[5:8]         # 999
-    part2 = digits[8:10]        # 99
-    part3 = digits[10:]         # пусто, потому что ровно 10 цифр после +7
+    # 5. Форматируем: +7(XXX)XXX-XX-XX (все 10 цифр гарантированно участвуют)
+    code = digits[2:5]          # 3 цифры кода
+    part1 = digits[5:8]         # 3 цифры
+    part2 = digits[8:10]        # 2 цифры
+    # part3 не нужен: у нас ровно 10 цифр после +7
     formatted = f"+7({code}){part1}-{part2}"
 
-    return formatted + extension
+    return formatted
 
 # Читаем исходный CSV
 with open("phonebook_raw.csv", encoding="utf-8") as f:
