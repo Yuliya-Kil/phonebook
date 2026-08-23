@@ -3,7 +3,6 @@ import re
 from pprint import pprint
 
 def split_full_name(full_name):
-    """Разбивает ФИО на lastname, firstname, surname."""
     parts = full_name.strip().split()
     if len(parts) == 0:
         return "", "", ""
@@ -13,21 +12,22 @@ def split_full_name(full_name):
     return lastname, firstname, surname
 
 def normalize_phone(phone):
-    """
-    Приводит телефон к виду: +7(XXX)XXX-XX-XX
-    Добавочные номера (доб, ext и т.д.) удаляются, чтобы не ломать формат.
-    Гарантируется, что используются все 10 цифр номера.
-    """
     phone = phone.strip()
 
-    # 1. Удаляем всё, что похоже на добавочный номер: доб, ext, x, # и цифры после них
-    # Это убирает и "(доб. 2110)", и "доб 2110", и "x123" и т.п.
-    phone_clean = re.sub(r'(?:доб|ext|x|#)\s*?\d+', '', phone, flags=re.IGNORECASE)
-    # Также убираем любые скобки вокруг добавочного, если они остались
-    phone_clean = re.sub(r'\s*\([^)]*\)', '', phone_clean)
+    # 1. Сначала вытаскиваем добавочный номер (и запоминаем его)
+    ext_match = re.search(r'(?:доб|ext|x|#)\s*?(\d+)', phone, flags=re.IGNORECASE)
+    extension = ""
+    if ext_match:
+        ext_digits = ext_match.group(1)
+        extension = f" доб.{ext_digits}"
+        # Удаляем часть с добавочным из строки
+        phone = re.sub(r'(?:доб|ext|x|#)\s*?\d+', '', phone, flags=re.IGNORECASE).strip()
+
+    # Убираем любые скобки, которые могли остаться вокруг добавочного
+    phone = re.sub(r'\s*\([^)]*\)', '', phone)
 
     # 2. Оставляем только цифры и плюс
-    digits = re.sub(r'[^\d+]', '', phone_clean)
+    digits = re.sub(r'[^\d+]', '', phone)
 
     # 3. Нормализуем к +7xxxxxxxxxx
     if digits.startswith('8'):
@@ -37,27 +37,42 @@ def normalize_phone(phone):
     elif not digits.startswith('+7') and digits.startswith('7') and len(digits) >= 10:
         digits = '+' + digits
 
-    # 4. Проверяем, что получилось ровно +7 и 10 цифр
-    if not re.fullmatch(r'\+7\d{10}', digits):
-        # Если не получилось собрать корректный номер — возвращаем как есть,
-        # чтобы не портить данные
+    # Если нет плюса, но есть 11 цифр, начинающиеся с 7 — тоже делаем +7
+    if not digits.startswith('+') and len(digits) == 11 and digits[0] == '7':
+        digits = '+' + digits
+
+    # 4. Теперь самое важное: мы НЕ отказываемся от номера, если цифр меньше 10.
+    # Мы просто форматируем то, что есть.
+    if digits.startswith('+7'):
+        core = digits[2:]  # все цифры после +7
+
+        # Разбиваем core на части для формата +7(XXX)XXX-XX-XX
+        code = core[0:3] if len(core) >= 3 else core[0:]
+        part1 = core[3:6] if len(core) >= 6 else core[3:]
+        part2 = core[6:8] if len(core) >= 8 else core[6:]
+        part3 = core[8:10] if len(core) >= 10 else core[8:]
+
+        formatted_parts = [code]
+        if part1: formatted_parts.append(part1)
+        if part2: formatted_parts.append(part2)
+        if part3: formatted_parts.append(part3)
+
+        # Собираем с дефисами между частями (но не после кода в скобках)
+        # Формат: +7(код)часть1-часть2-часть3
+        middle = "-".join(p for p in [part1, part2, part3] if p)
+        formatted = f"+7({code}){middle}"
+
+        return formatted + extension
+    else:
+        # Если вообще нет +7 — возвращаем как есть
         return phone
-
-    # 5. Форматируем: +7(XXX)XXX-XX-XX (все 10 цифр гарантированно участвуют)
-    code = digits[2:5]          # 3 цифры кода
-    part1 = digits[5:8]         # 3 цифры
-    part2 = digits[8:10]        # 2 цифры
-    # part3 не нужен: у нас ровно 10 цифр после +7
-    formatted = f"+7({code}){part1}-{part2}"
-
-    return formatted
 
 # Читаем исходный CSV
 with open("phonebook_raw.csv", encoding="utf-8") as f:
     rows = csv.reader(f, delimiter=",")
     contacts_list = list(rows)
 
-# Пропускаем заголовок, если он есть (но не пишем его в результат)
+# Пропускаем заголовок, если он есть
 if contacts_list and len(contacts_list[0]) >= 7:
     first_row = contacts_list[0]
     if first_row[0].lower() in ["lastname", "фамилия", "last name"]:
